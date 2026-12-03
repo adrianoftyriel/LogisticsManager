@@ -1,0 +1,187 @@
+name: Build
+
+# Reusable build used by ci.yml (dev branch and pull requests) and release.yml
+# (main). Keeping one copy means the dev and production paths cannot drift apart.
+#
+#   channel  pr          build and check only; nothing is published
+#            dev         also publish a v<series>.N-dev prerelease
+#            production  also publish a v<series>.N release (marked latest)
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    name: Work out version
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.v.outputs.name }}   # 0.1.1007 — what the app and APK are stamped with
+      number: ${{ steps.v.outputs.number }}
+      tag: ${{ steps.v.outputs.tag }}     # v0.1.1007 or v0.1.1007-dev
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          set -euo pipefail
+          # The series comes from version.properties, the same file a human edits
+          # to bump it, so the tag and the build cannot name different versions.
+          series="$(sed -n 's/^lmVersionSeries=//p' version.properties)"
+          offset="$(sed -n 's/^lmVersionRunOffset=//p' version.properties)"
+          test -n "$series" && test -n "$offset"
+          if [ "${{ inputs.publish }}" = "true" ]; then
+            number=$(( ${{ github.run_number }} + offset ))
+          else
+            # Unpublished builds never claim a real build number.
+            number=0
+          fi
+          suffix=""
+          [ "${{ inputs.channel }}" = "production" ] || suffix="-dev"
+          echo "name=${series}.${number}" >> "$GITHUB_OUTPUT"
+          echo "number=${number}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${series}.${number}${suffix}" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Analyze and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  android:
+    name: Build Android APK
+    needs: [version, check]
+    runs-on: ubuntu-latest
+    env:
+      LM_CHANNEL: ${{ inputs.channel == 'production' && 'production' || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Restore signing key
+        # Secrets are absent on fork pull requests; the build then falls back to
+        # the debug key, which is fine because those builds are never published.
+        env:
+          KEYSTORE_B64: ${{ secrets.LM_KEYSTORE_BASE64 }}
+          LM_KEYSTORE_PASSWORD: ${{ secrets.LM_KEYSTORE_PASSWORD }}
+          LM_KEY_ALIAS: ${{ secrets.LM_KEY_ALIAS }}
+          LM_KEY_PASSWORD: ${{ secrets.LM_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            {
+              echo "LM_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
+              echo "LM_KEYSTORE_PASSWORD=$LM_KEYSTORE_PASSWORD"
+              echo "LM_KEY_ALIAS=$LM_KEY_ALIAS"
+              echo "LM_KEY_PASSWORD=$LM_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          else
+            echo "No signing key available; using the debug key."
+          fi
+      - run: flutter pub get
+      - name: Build APK
+        run: >
+          flutter build apk --release
+          --build-name=${{ needs.version.outputs.name }}
+          --build-number=${{ needs.version.outputs.number }}
+          --dart-define=APP_VERSION=${{ needs.version.outputs.tag }}
+          --dart-define=APP_CHANNEL=${{ inputs.channel }}
+      - name: Stage
+        run: |
+          mkdir out
+          cp build/app/outputs/flutter-apk/app-release.apk "out/LogisticsManager-${{ needs.version.outputs.tag }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Build Windows app
+    needs: [version, check]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build Windows
+        shell: bash
+        run: >
+          flutter build windows --release
+          --build-name=${{ needs.version.outputs.name }}
+          --build-number=${{ needs.version.outputs.number }}
+          --dart-define=APP_VERSION=${{ needs.version.outputs.tag }}
+          --dart-define=APP_CHANNEL=${{ inputs.channel }}
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "out/LogisticsManager-${{ needs.version.outputs.tag }}-windows-x64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish ${{ inputs.channel }} release
+    # Only dev and main ever publish. Pull requests (including from forks) never do.
+    if: inputs.publish
+    needs: [version, android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Add permanent-name copies (production only)
+        if: inputs.channel == 'production'
+        run: |
+          # GitHub's /releases/latest/download/<name> needs a name that never
+          # changes, so a permanent download link needs these second copies.
+          cp assets/LogisticsManager-*.apk assets/LogisticsManager.apk
+          cp assets/LogisticsManager-*-windows-x64.zip assets/LogisticsManager-windows-x64.zip
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A re-run of the same workflow run: replace the assets.
+            gh release upload "$TAG" assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          elif [ "$CHANNEL" = "production" ]; then
+            gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Logistics Manager $TAG" --generate-notes --latest
+          else
+            # Prereleases are skipped by GitHub's "latest release", so dev builds
+            # never reach anyone following the production release.
+            gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Logistics Manager $TAG" --generate-notes --prerelease
+          fi

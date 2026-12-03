@@ -1,0 +1,27 @@
+name: Release
+
+# Builds and publishes a production release whenever commits land on main (for
+# example when a pull request from dev is merged).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Don't let two pushes to main race on the same release.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # workflow_dispatch can be aimed at any branch from the Actions UI. Releases
+    # are what users install, so only main may produce one.
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/build.yml
+    with:
+      channel: production
+      publish: true
+    secrets: inherit

@@ -1,0 +1,32 @@
+name: CI
+
+# Pre-merge checks. Runs on the dev branch and on every pull request aimed at dev
+# or main, so breakage is caught before it reaches main and triggers a release.
+#
+# A push to dev also publishes the build as a dev-channel prerelease
+# (v<series>.N-dev). Pull requests only build and check — they never publish,
+# which also keeps a pull request from a fork from shipping anything.
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# A newer push to the same branch or PR makes the in-flight run obsolete.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Publishing is decided by the branch alone: a PR runs against
+    # refs/pull/N/merge, never refs/heads/dev, so it cannot publish.
+    uses: ./.github/workflows/build.yml
+    with:
+      channel: ${{ github.ref == 'refs/heads/dev' && 'dev' || 'pr' }}
+      publish: ${{ github.ref == 'refs/heads/dev' }}
+    secrets: inherit

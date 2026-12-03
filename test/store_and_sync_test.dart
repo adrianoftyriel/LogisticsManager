@@ -199,9 +199,9 @@ void main() {
       }
       expect(sb.visible.map((p) => p.label), ['Found me']);
       for (var i = 0; i < 40 && !b.status.contains('Connected to Phone'); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-    }
-    expect(b.status, contains('Connected to Phone'));
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      expect(b.status, contains('Connected to Phone'));
 
       // A later edit on the other side flows back on its own.
       await sb.update(sb.visible.single.copyWith(label: 'Renamed on PC'));

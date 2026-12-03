@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
 import '../models/package.dart';
+import '../update/updater.dart';
 import 'add_package_dialog.dart';
 import 'format.dart';
 import 'package_page.dart';
@@ -14,7 +15,12 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([app.store, app.tracking, app.sync]),
+      listenable: Listenable.merge([
+        app.store,
+        app.tracking,
+        app.sync,
+        app.updates,
+      ]),
       builder: (context, _) {
         final packages = app.store.visible;
         return Scaffold(
@@ -46,24 +52,32 @@ class HomePage extends StatelessWidget {
               child: _SyncBar(app: app),
             ),
           ),
-          body: packages.isEmpty
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Text(
-                      'No packages yet.\nTap + to add a tracking number.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: () => app.tracking.refreshActive(force: true),
-                  child: ListView.builder(
-                    itemCount: packages.length,
-                    itemBuilder: (context, i) =>
-                        _PackageTile(app: app, pkg: packages[i]),
-                  ),
-                ),
+          body: Column(
+            children: [
+              _UpdateBanner(app: app),
+              Expanded(
+                child: packages.isEmpty
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(32),
+                          child: Text(
+                            'No packages yet.\nTap + to add a tracking number.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: () =>
+                            app.tracking.refreshActive(force: true),
+                        child: ListView.builder(
+                          itemCount: packages.length,
+                          itemBuilder: (context, i) =>
+                              _PackageTile(app: app, pkg: packages[i]),
+                        ),
+                      ),
+              ),
+            ],
+          ),
           floatingActionButton: FloatingActionButton.extended(
             icon: const Icon(Icons.add),
             label: const Text('Add package'),
@@ -148,6 +162,68 @@ class _PackageTile extends StatelessWidget {
         context,
         MaterialPageRoute(
           builder: (_) => PackagePage(app: app, id: pkg.id),
+        ),
+      ),
+    );
+  }
+}
+
+class _UpdateBanner extends StatelessWidget {
+  const _UpdateBanner({required this.app});
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = app.updates;
+    final busy =
+        u.state == UpdateState.downloading || u.state == UpdateState.installing;
+    final show =
+        u.available != null &&
+        (u.state == UpdateState.available ||
+            busy ||
+            u.state == UpdateState.error);
+    if (!show) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            Icon(Icons.system_update, color: cs.onPrimaryContainer),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    u.state == UpdateState.available
+                        ? 'Update ${u.available!.tag} available'
+                        : u.message,
+                    style: TextStyle(
+                      color: cs.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (u.state == UpdateState.downloading)
+                    LinearProgressIndicator(value: u.progress),
+                  if (u.state == UpdateState.available &&
+                          u.message.startsWith('Allow') ||
+                      u.state == UpdateState.error)
+                    Text(
+                      u.message,
+                      style: TextStyle(
+                        color: cs.onPrimaryContainer,
+                        fontSize: 12,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (!busy)
+              TextButton(onPressed: u.install, child: const Text('Install')),
+          ],
         ),
       ),
     );

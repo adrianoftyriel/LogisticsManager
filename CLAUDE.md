@@ -58,3 +58,19 @@ must never be committed (`*.jks` is ignored).
   mutation in `PackageStore` must stamp a strictly newer `updatedAt`.
 - Discovery is a UDP broadcast beacon (port 47321) carrying a group tag derived from the sync
   code; sync is `POST /sync` with HMAC-signed request and response. API keys never sync.
+
+## Background work, notifications, updates (read before changing them)
+
+- `lib/notify/notifier.dart` `StatusWatcher` listens to the store and notifies on any status change,
+  wherever it came from (own lookup, Android background worker, sync). It ignores packages never yet
+  looked up. Code that merges data another component already announced must use `watcher.silently(...)`.
+- Android background checks run in `lib/background.dart` (WorkManager, its own isolate, shares the
+  JSON files with the foreground app; `PackageStore.mergeFromDisk` reconciles on resume).
+- Poll age: `refreshActive(maxAge:)` skips packages whose synced `lastChecked` is recent.
+- Updater (`lib/update/updater.dart`): channel-matched, from GitHub Releases. Android installs through
+  the `installer` MethodChannel in `MainActivity.kt` + FileProvider; Windows swaps files with a
+  PowerShell script after exit. Tag/asset naming in `build.yml` is part of its contract
+  (`LogisticsManager-<tag>.apk`, `...-windows-x64.zip`, tag `v<series>.<n>[-dev]`).
+- Windows tray/autostart: `lib/platform/windows_shell.dart`; the runner (`flutter_window.cpp`) skips
+  its auto-show when launched with `--minimized`. `window_manager` and `tray_manager` are pinned to
+  0.5.x on purpose: 0.7+/0.9+ moved to a new native layer.

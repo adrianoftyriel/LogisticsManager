@@ -1,11 +1,17 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'platform/windows_shell.dart';
 import 'ui/home_page.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final app = await AppState.create();
+  if (Platform.isWindows) {
+    await WindowsShell.start(app, startHidden: args.contains('--minimized'));
+  }
   runApp(LogisticsManagerApp(app: app));
 }
 

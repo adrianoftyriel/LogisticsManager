@@ -30,7 +30,16 @@ Each carrier gives out free API credentials from its developer site. Add the one
 
 The carrier is detected from the tracking number's format; if several carriers share a format you can choose.
 
-### 2. Wi‑Fi sync
+### 2. Checking, notifications and the Windows tray
+
+Under **Settings → Checking and notifications**:
+
+- **Check packages every** 5 minutes to 12 hours. Packages another synced device checked recently are skipped, so two devices don't both ask the carrier.
+- **Notify me when a package changes state** (e.g. in transit → out for delivery → delivered). A notification appears on every device that sees the change, whether it looked the package up itself or heard about it over Wi‑Fi sync.
+- **Windows:** *Minimise to the system tray* (closing or minimising hides the window; the app keeps checking and syncing; right-click the tray icon for *Open / Check now / Quit*) and *Start with Windows* (starts hidden in the tray at sign-in).
+- **Android:** checks also run in the background through Android's WorkManager. Android never runs these more often than every 15 minutes and may delay them to save battery. Allow notifications when asked.
+
+### 3. Wi‑Fi sync
 
 1. On the first device: **Settings → Wi‑Fi sync**, tap the dice to generate a **sync code**, press **Save**.
 2. On every other device: type the same code, press **Save**.
@@ -43,6 +52,15 @@ How it works and its limits:
 - Sync only happens while the app is open on both devices. It does not run in the background.
 - Some routers ("AP/client isolation", most guest networks) block devices from seeing each other; sync won't work there.
 - On Windows, allow the app through the firewall on a private network when prompted.
+
+## Updating
+
+The app checks GitHub Releases at startup and every 6 hours (switch off or **Check now** under Settings → Updates) and offers a newer build **of its own channel**: production follows production releases, dev follows dev prereleases.
+
+- **Android:** downloads the APK, verifies its checksum and opens the system installer. The first time, Android asks you to allow Logistics Manager to install apps. An update only installs over the existing app if both are signed with the same key.
+- **Windows:** downloads and verifies the zip, then replaces the app's files and restarts. The app's folder must be writable (not `Program Files`).
+
+Builds made locally or in a pull request don't know which release they came from, so they don't offer updates.
 
 ## Development
 

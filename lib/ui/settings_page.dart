@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
 import '../data/settings.dart';
+import '../update/updater.dart';
 import 'format.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -30,15 +33,70 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  static String _every(int m) =>
+      m < 60 ? '$m minutes' : (m == 60 ? 'hour' : '${m ~/ 60} hours');
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListenableBuilder(
-        listenable: app.sync,
+        listenable: Listenable.merge([app.sync, app.settings, app.updates]),
         builder: (context, _) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            Text(
+              'Checking and notifications',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int>(
+              key: ValueKey(app.settings.pollMinutes),
+              initialValue: app.settings.pollMinutes,
+              decoration: InputDecoration(
+                labelText: 'Check packages every',
+                helperText: Platform.isAndroid
+                    ? 'In the background Android checks at most every 15 minutes, and may delay it to save battery.'
+                    : 'While the app is running (including in the tray).',
+              ),
+              items: [
+                for (final m in AppSettings.pollChoices)
+                  DropdownMenuItem(value: m, child: Text(_every(m))),
+              ],
+              onChanged: (m) {
+                if (m != null) app.settings.update(pollMinutes: m);
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Notify me when a package changes state'),
+              subtitle: const Text(
+                'e.g. in transit → out for delivery → delivered',
+              ),
+              value: app.settings.notifyEnabled,
+              onChanged: (v) => app.settings.update(notifyEnabled: v),
+            ),
+            if (Platform.isWindows) ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Minimise to the system tray'),
+                subtitle: const Text(
+                  'Closing or minimising keeps checking and syncing in the background. Quit from the tray icon.',
+                ),
+                value: app.settings.minimizeToTray,
+                onChanged: (v) => app.settings.update(minimizeToTray: v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Start with Windows'),
+                subtitle: const Text(
+                  'Starts hidden in the tray when you sign in.',
+                ),
+                value: app.settings.startWithWindows,
+                onChanged: (v) => app.settings.update(startWithWindows: v),
+              ),
+            ],
+            const Divider(height: 40),
             Text('Wi-Fi sync', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 4),
             const Text(
@@ -153,10 +211,49 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
             ],
             const Divider(height: 40),
-            Text(
-              'Logistics Manager $appVersion ($appChannel)',
-              style: Theme.of(context).textTheme.bodySmall,
+            Text('Updates', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text('Logistics Manager $appVersion ($appChannel)'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Check for updates automatically'),
+              value: app.settings.autoCheckUpdates,
+              onChanged: (v) => app.settings.update(autoCheckUpdates: v),
             ),
+            Row(
+              children: [
+                FilledButton.tonalIcon(
+                  icon: app.updates.state == UpdateState.checking
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.system_update_alt),
+                  label: const Text('Check now'),
+                  onPressed: app.updates.state == UpdateState.checking
+                      ? null
+                      : app.updates.check,
+                ),
+                if (app.updates.state == UpdateState.available) ...[
+                  const SizedBox(width: 12),
+                  FilledButton(
+                    onPressed: app.updates.install,
+                    child: Text('Install ${app.updates.available!.tag}'),
+                  ),
+                ],
+              ],
+            ),
+            if (app.updates.message.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(app.updates.message),
+              ),
+            if (app.updates.state == UpdateState.downloading)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: LinearProgressIndicator(value: app.updates.progress),
+              ),
           ],
         ),
       ),

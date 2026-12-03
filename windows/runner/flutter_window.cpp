@@ -27,14 +27,26 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
-  });
+  // Launched at sign-in with --minimized: stay hidden. The app lives in the
+  // system tray and shows the window when the user opens it. Any other launch
+  // shows the window on the first frame as usual.
+  bool start_hidden = false;
+  for (const auto& arg : project_.dart_entrypoint_arguments()) {
+    if (arg == "--minimized") {
+      start_hidden = true;
+    }
+  }
 
-  // Flutter can complete the first frame before the "show window" callback is
-  // registered. The following call ensures a frame is pending to ensure the
-  // window is shown. It is a no-op if the first frame hasn't completed yet.
-  flutter_controller_->ForceRedraw();
+  if (!start_hidden) {
+    flutter_controller_->engine()->SetNextFrameCallback([&]() {
+      this->Show();
+    });
+
+    // Flutter can complete the first frame before the "show window" callback is
+    // registered. The following call ensures a frame is pending to ensure the
+    // window is shown. It is a no-op if the first frame hasn't completed yet.
+    flutter_controller_->ForceRedraw();
+  }
 
   return true;
 }

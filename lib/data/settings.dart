@@ -14,6 +14,23 @@ class AppSettings extends ChangeNotifier {
   String deviceName = 'This device';
   bool syncEnabled = true;
 
+  /// How often to check undelivered packages while the app is running (and, on
+  /// Android, roughly how often the background check runs, with a 15 minute floor).
+  int pollMinutes = 30;
+  static const pollChoices = [5, 10, 15, 30, 60, 120, 240, 720];
+
+  /// Show a notification when a package changes state.
+  bool notifyEnabled = true;
+
+  /// Windows: closing or minimising the window hides it to the system tray.
+  bool minimizeToTray = true;
+
+  /// Windows: start when you sign in to Windows (hidden in the tray).
+  bool startWithWindows = false;
+
+  /// Look for a newer release at startup and every few hours.
+  bool autoCheckUpdates = true;
+
   /// Shared secret entered on (or generated for) every device that should sync.
   String syncCode = '';
   final Map<String, String> keys = {};
@@ -45,6 +62,11 @@ class AppSettings extends ChangeNotifier {
     if (deviceId.isEmpty) deviceId = _randomId(16);
     deviceName = (j['deviceName'] as String?) ?? deviceName;
     syncEnabled = (j['syncEnabled'] as bool?) ?? true;
+    pollMinutes = (j['pollMinutes'] as int?) ?? 30;
+    notifyEnabled = (j['notifyEnabled'] as bool?) ?? true;
+    minimizeToTray = (j['minimizeToTray'] as bool?) ?? true;
+    startWithWindows = (j['startWithWindows'] as bool?) ?? false;
+    autoCheckUpdates = (j['autoCheckUpdates'] as bool?) ?? true;
     syncCode = (j['syncCode'] as String?) ?? '';
     keys
       ..clear()
@@ -69,6 +91,11 @@ class AppSettings extends ChangeNotifier {
     bool? syncEnabled,
     String? syncCode,
     Map<String, String>? keys,
+    int? pollMinutes,
+    bool? notifyEnabled,
+    bool? minimizeToTray,
+    bool? startWithWindows,
+    bool? autoCheckUpdates,
   }) async {
     if (deviceName != null) {
       this.deviceName = deviceName.trim().isEmpty
@@ -77,6 +104,11 @@ class AppSettings extends ChangeNotifier {
     }
     if (syncEnabled != null) this.syncEnabled = syncEnabled;
     if (syncCode != null) this.syncCode = normaliseCode(syncCode);
+    if (pollMinutes != null) this.pollMinutes = pollMinutes.clamp(5, 1440);
+    if (notifyEnabled != null) this.notifyEnabled = notifyEnabled;
+    if (minimizeToTray != null) this.minimizeToTray = minimizeToTray;
+    if (startWithWindows != null) this.startWithWindows = startWithWindows;
+    if (autoCheckUpdates != null) this.autoCheckUpdates = autoCheckUpdates;
     if (keys != null) {
       for (final e in keys.entries) {
         if (e.value.trim().isEmpty) {

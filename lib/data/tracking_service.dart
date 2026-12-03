@@ -73,12 +73,12 @@ class TrackingService extends ChangeNotifier {
     }
   }
 
-  Future<void> refresh(String id, {bool force = true}) async {
+  Future<void> refresh(String id, {bool force = true, Duration? maxAge}) async {
     final p = store.byId(id);
     if (p == null || _busy.contains(id)) return;
     if (!force &&
         p.lastChecked != null &&
-        DateTime.now().difference(p.lastChecked!) < minInterval) {
+        DateTime.now().difference(p.lastChecked!) < (maxAge ?? minInterval)) {
       return;
     }
 
@@ -122,15 +122,19 @@ class TrackingService extends ChangeNotifier {
     }
   }
 
-  /// Refreshes every undelivered package, a few at a time.
-  Future<void> refreshActive({bool force = false}) async {
+  /// Refreshes every undelivered package, a few at a time. Unless [force],
+  /// packages checked within [maxAge] (default [minInterval]) are skipped; this
+  /// is what stops two synced devices both polling the carrier for the same
+  /// package.
+  Future<void> refreshActive({bool force = false, Duration? maxAge}) async {
     final ids = store.visible
         .where((p) => p.status.isActive)
         .map((p) => p.id)
         .toList();
+    final age = maxAge ?? minInterval;
     for (var i = 0; i < ids.length; i += 3) {
       await Future.wait(
-        ids.skip(i).take(3).map((id) => refresh(id, force: force)),
+        ids.skip(i).take(3).map((id) => refresh(id, force: force, maxAge: age)),
       );
     }
   }

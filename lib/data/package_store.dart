@@ -44,6 +44,17 @@ class PackageStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Picks up changes another process wrote to disk (the Android background
+  /// worker) without losing anything newer held in memory.
+  Future<void> mergeFromDisk() async {
+    final j = await _file.read();
+    final fromDisk = [
+      for (final p in (j['packages'] as List? ?? const []))
+        TrackedPackage.fromJson(p as Map<String, dynamic>),
+    ];
+    await mergeRemote(fromDisk);
+  }
+
   Future<void> _save() =>
       _file.write({'packages': _byId.values.map((p) => p.toJson()).toList()});
 
